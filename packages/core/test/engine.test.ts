@@ -584,23 +584,33 @@ describe('Triggered effects', () => {
     });
   }
 
-  it('answers a shake with a stutter', () => {
+  it('answers a shake with a stutter, and gets used to being shaken', () => {
     const engine = new Engine({ style: chiptune });
     engine.hub.announce({ id: 'acc', kind: 'motion.accel', label: 'Shake', range: [0, 20] });
     engine.hub.announce({ id: 'lux', kind: 'light', label: 'Light', range: [0, 1000] });
     const dt = stepDuration(chiptune.defaultTempo);
     const shakes: number[] = [];
     const stutters: number[] = [];
-    for (let step = 0; step < 32 * STEPS_PER_BAR; step++) {
+    // Shaken every other bar for 32 bars, left alone for 48, then shaken once more.
+    const last = 80 * STEPS_PER_BAR + 20;
+    for (let step = 0; step < 84 * STEPS_PER_BAR; step++) {
       const t = step * dt;
-      const shaking = step % (2 * STEPS_PER_BAR) >= 20 && step % (2 * STEPS_PER_BAR) < 24;
+      const quiet = step >= 32 * STEPS_PER_BAR && step < 80 * STEPS_PER_BAR;
+      const shaking = !quiet && step % (2 * STEPS_PER_BAR) >= 20 && step % (2 * STEPS_PER_BAR) < 24;
       if (shaking && step % (2 * STEPS_PER_BAR) === 20) shakes.push(step);
       engine.hub.push({ id: 'acc', t, v: shaking ? 18 : 0.5 });
       engine.hub.push({ id: 'lux', t, v: 300 });
       for (const ev of engine.tick(dt)) if (ev.fx === 'stutter') stutters.push(ev.step);
     }
     const answered = shakes.filter((s) => stutters.some((x) => x >= s && x < s + 6));
-    expect(answered.length).toBeGreaterThanOrEqual(shakes.length / 2);
+    const first = answered.filter((s) => s < 8 * STEPS_PER_BAR);
+    const later = answered.filter((s) => s >= 8 * STEPS_PER_BAR && s < 32 * STEPS_PER_BAR);
+    expect(first.length).toBeGreaterThanOrEqual(1);
+    // At first often, then less and less, but never not at all.
+    expect(later.length).toBeGreaterThanOrEqual(1);
+    expect(later.length).toBeLessThanOrEqual(4);
+    // After a rest it answers at once again.
+    expect(answered).toContain(last);
   });
 
   it('shows the FX lane among the tracks', () => {

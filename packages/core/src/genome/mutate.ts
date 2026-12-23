@@ -32,8 +32,12 @@ const OPS: readonly [Op, number][] = [
 
 /** The only changes the FX lane takes: its effects come and go, and their conditions change. */
 const LANE_OPS: ReadonlySet<Op> = new Set<Op>(['flip', 'cond', 'prob']);
+/** Notes that change at every phrase, at least. */
+const MIN_HEARD = 2;
 /** Draws an op may take to find something it can change. */
 const TRIES = 3;
+/** Tracks that carry a tune or its harmony: moving them off their steps loses the tune. */
+const TONAL_ROLES: readonly TrackRole[] = ['bass', 'lead', 'arp', 'chords'];
 /** Params that change what is played: only tracks with a rhythm take them. */
 const RHYTHM_PARAMS = new Set(['prob', 'retrig', 'micro']);
 const RHYTHMIC_ROLES: readonly TrackRole[] = ['drum', 'bass', 'lead', 'arp', 'chords'];
@@ -56,16 +60,25 @@ export function mutatePhrase(
   keep?: ReadonlySet<string>,
 ): string[] {
   const done: string[] = [];
-  const count = 1 + Math.round(clamp(amount) * 4);
+  let heard = 0;
+  const count = 1 + Math.ceil(clamp(amount) * 3);
   for (let i = 0; i < count; i++) {
     for (let tries = 0; tries < TRIES; tries++) {
       const op = (OPS[rng.weightedIndex(OPS.map(([, w]) => w))] as [Op, number])[0];
       const note = apply(genome, rng, op, palette, keep);
       if (note) {
         done.push(note);
+        if (op === 'note' || op === 'flip') heard++;
         break;
       }
     }
+  }
+  // Something heard changes every time, or a phrase of a still room would come back as it was.
+  for (let tries = 0; heard < MIN_HEARD && tries < 4 * TRIES; tries++) {
+    const note = apply(genome, rng, rng.chance(0.5) ? 'note' : 'flip', palette, keep);
+    if (!note) continue;
+    done.push(note);
+    heard++;
   }
   return done;
 }
@@ -151,12 +164,13 @@ function apply(
 
 /**
  * Rotates a track by one step, keeping what holds it together: a templated
- * track moves by a whole period (so four on the floor stays on the beat), a
- * drum or bass track keeps its downbeat and rotates the steps after it.
+ * track moves by a whole period (so four on the floor stays on the beat),
+ * another drum keeps its downbeat and rotates the steps after it, and a
+ * track with a tune stays where it is.
  */
 function rotateTrack(track: TrackSpec, dir: 1 | -1): string | undefined {
   const n = track.length;
-  if (n < 2) return undefined;
+  if (n < 2 || TONAL_ROLES.includes(track.role)) return undefined;
   const period = templatePeriod(track);
   const label = `${track.slot}: rotated ${dir > 0 ? 'right' : 'left'}`;
   if (period > 1) {
@@ -165,7 +179,7 @@ function rotateTrack(track: TrackSpec, dir: 1 | -1): string | undefined {
     for (let i = 0; i < n; i++) track.trigs[i] = old[mod(i - dir * period, n)];
     return label;
   }
-  const from = track.role === 'drum' || track.role === 'bass' ? 1 : 0;
+  const from = track.role === 'drum' ? 1 : 0;
   const span = n - from;
   if (span < 2) return undefined;
   const old = track.trigs.slice(from, n);
@@ -174,14 +188,14 @@ function rotateTrack(track: TrackSpec, dir: 1 | -1): string | undefined {
 }
 
 /**
- * A track one step longer or shorter. A templated track only takes the
- * palette's lengths that are whole periods of its template, so a kick on
- * every beat never drifts off the bar.
+ * A track one step longer or shorter. A templated or a tonal track only takes
+ * the palette's lengths (whole periods of its template), so a kick on every
+ * beat never drifts off the bar and a tune never loses its last step.
  */
 function changeLength(track: TrackSpec, rng: Rng, palette?: Palette): string | undefined {
   const period = templatePeriod(track);
   let next: number;
-  if (period > 1) {
+  if (period > 1 || TONAL_ROLES.includes(track.role)) {
     const machine = palette?.machines[track.machine];
     const lengths = machine?.lengths ?? palette?.lengths ?? [];
     const options = [...new Set(lengths)].filter((l) => l % period === 0 && l !== track.length);

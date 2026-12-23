@@ -473,6 +473,10 @@ export function evolveGenome(
     progressionBias: prev.harmony.progressionBias.map((b, i) =>
       lerp(b, cand.harmony.progressionBias[i] ?? b, clamp(h * 1.5)),
     ),
+    // The chords stay with the theme; a big move writes new ones.
+    ...(prev.harmony.progression && !rng.chance(clamp(h * 1.5))
+      ? { progression: [...prev.harmony.progression] }
+      : {}),
   };
   if (modes.join() !== prev.harmony.modes.join())
     changes.push(`modes: ${next.harmony.modes.join(', ')}`);

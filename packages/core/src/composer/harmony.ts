@@ -12,6 +12,13 @@ const DEGREE_TENSION = [0, 0.5, 0.35, 0.45, 0.8, 0.25, 0.95];
 /** Chords a progression may start from, most common first: I, vi, IV, V, ii, vii, iii. */
 const START_DEGREES = [0, 5, 3, 4, 1, 6, 2];
 
+/** Chords in a progression that goes round. */
+const PROGRESSION_CHORDS = 4;
+/** Takes written before the best one is kept. */
+const PROGRESSION_TRIES = 6;
+/** How far tension must move to bend the progression playing. */
+const BEND_TENSION = 0.3;
+
 /** What harmony reads from the sensors, each 0..1. */
 export interface HarmonyInputs {
   tension: number;
@@ -48,6 +55,13 @@ export class Harmony {
   private formIndex = 0;
   private local: ChordDef | undefined;
   private nextLocal: ChordDef | undefined;
+  /** The progression going round, as scale degrees; empty when chords are chosen one by one. */
+  private loop: number[] = [];
+  private loopIndex = 0;
+  /** Tension when the progression was last written or bent. */
+  private tensionAtLoop = 0.5;
+  /** It has bent once already. */
+  private bent = false;
 
   constructor(
     private palette: Palette,
@@ -154,6 +168,61 @@ export class Harmony {
     }
   }
 
+  /** The progression going round, as scale degrees (empty for forms, which loop on their own). */
+  get progression(): readonly number[] {
+    return this.loop;
+  }
+
+  /**
+   * Starts a progression that goes round until the next call: the one given
+   * (a theme coming back to its own chords), or a new one. Chords that come
+   * back are what lets an ear settle; chosen one at a time they wander.
+   */
+  startProgression(
+    degrees: readonly number[] | undefined,
+    inputs: Readonly<HarmonyInputs>,
+    /** Start a new one on the home chord. */
+    home = false,
+  ): void {
+    this.loop = [];
+    if (this.palette.chordScales) return;
+    const known = degrees?.filter((d) => d in this.palette.progression) ?? [];
+    this.loop = known.length > 1 ? known : this.writeProgression(inputs, home);
+    this.loopIndex = 0;
+    this.tensionAtLoop = inputs.tension;
+    this.bent = false;
+    this.chord = { degree: this.loop[0] ?? 0, size: this.sizeFor(inputs) };
+    this.next = { degree: this.loop[1] ?? 0, size: this.chord.size };
+  }
+
+  /** Four chords that move, start at home more often than not, and lead back to the first. */
+  private writeProgression(inputs: Readonly<HarmonyInputs>, home: boolean): number[] {
+    const starts = START_DEGREES.slice(0, 4).filter((d) => d in this.palette.progression);
+    const first =
+      home || starts.length < 2 || this.rng.chance(0.75 - 0.4 * inputs.tension)
+        ? 0
+        : this.rng.pick(starts.slice(1));
+    let best: number[] = [];
+    let bestScore = -Infinity;
+    for (let tries = 0; tries < PROGRESSION_TRIES; tries++) {
+      const out = [first];
+      let chord: Chord = { degree: first, size: 3 };
+      while (out.length < PROGRESSION_CHORDS) {
+        chord = this.chooseNext(chord, inputs, false, true);
+        out.push(chord.degree);
+      }
+      const last = out[out.length - 1] as number;
+      const back = this.palette.progression[last]?.[first] ?? 0;
+      const score =
+        new Set(out).size +
+        (last === first ? -2 : 0) +
+        (back > 0 ? 1.5 : 0) -
+        2 * out.filter((d) => this.isDiminished(d)).length * (1 - inputs.tension);
+      if (score > bestScore) [best, bestScore] = [out, score];
+    }
+    return best;
+  }
+
   /** Moves to a new key and starts again from its tonic chord (or the top of the form). */
   setRoot(root: number, inputs: Readonly<HarmonyInputs>): void {
     this.root = mod(Math.round(root), 12);
@@ -177,9 +246,33 @@ export class Harmony {
     this.next = this.chord;
   }
 
-  /** At phrase starts the mode may follow `brightness` (with hysteresis). Forms keep going. */
+  /**
+   * At phrase starts a progression bends when `tension` has moved far: its
+   * second half is written again and the first half stays, once at most. Without one, the
+   * mode may follow `brightness` (with hysteresis); with one it waits for the
+   * next section, so the tune stays in one mode. Forms keep going.
+   */
   onPhraseStart(inputs: Readonly<HarmonyInputs>): void {
     if (this.palette.chordScales) return;
+    if (this.loop.length > 0) {
+      if (
+        !this.bent &&
+        this.loopIndex === 0 &&
+        Math.abs(inputs.tension - this.tensionAtLoop) > BEND_TENSION
+      ) {
+        this.bent = true;
+        const half = Math.ceil(this.loop.length / 2);
+        const fresh = this.loop.slice(0, half);
+        let chord: Chord = { degree: fresh[half - 1] ?? 0, size: 3 };
+        while (fresh.length < this.loop.length) {
+          chord = this.chooseNext(chord, inputs, false, true);
+          fresh.push(chord.degree);
+        }
+        this.loop = fresh;
+        this.next = { ...this.next, degree: fresh[1 % fresh.length] ?? 0 };
+      }
+      return;
+    }
     const mode = this.modeFor(inputs.brightness, this.mode);
     if (mode !== this.mode) {
       this.mode = mode;
@@ -219,6 +312,15 @@ export class Harmony {
       this.local = this.nextLocal ?? this.chordAt(this.formIndex, inputs);
       this.nextLocal = this.chordAt((this.formIndex + 1) % length, inputs);
       this.applyLocal(inputs);
+      return;
+    }
+    if (this.loop.length > 0) {
+      const n = this.loop.length;
+      this.loopIndex = (this.loopIndex + 1) % n;
+      // Chords gain or lose a note as the progression comes round, not in the middle of it.
+      const size = this.loopIndex === 0 ? this.sizeFor(inputs) : this.chord.size;
+      this.chord = { degree: this.loop[this.loopIndex] ?? 0, size };
+      this.next = { degree: this.loop[(this.loopIndex + 1) % n] ?? 0, size };
       return;
     }
     this.chord = { ...this.next, size: this.sizeFor(inputs) };

@@ -1,6 +1,6 @@
 import { midiToFreq, type NoteEvent, type Patch, type TrackParams } from '@sensinth/core';
 import { applyEnvelope } from '../envelope';
-import { shapeEnvelope } from '../params';
+import { highNoteGain, shapeEnvelope } from '../params';
 import type { Instrument } from './types';
 import { addTremolo, addVibrato, connectDetune, VoiceLimiter } from './voice';
 
@@ -29,11 +29,13 @@ export class FmInstrument implements Instrument {
     const gate = Math.max(0.01, duration * (patch.gate ?? 1));
     const vca = ctx.createGain();
     vca.gain.value = 0;
-    const end = applyEnvelope(vca.gain, time, gate, shapeEnvelope(patch.env, params), ev.vel);
-
     const freq = midiToFreq(ev.midi);
+    const level = ev.vel * highNoteGain(freq, 0.4);
+    const end = applyEnvelope(vca.gain, time, gate, shapeEnvelope(patch.env, params), level);
+
     const modFreq = freq * patch.ratio;
-    const brightness = (0.25 + 1.5 * params.timbre) * (0.6 + 0.4 * ev.vel);
+    const brightness =
+      (0.25 + 1.25 * params.timbre) * (0.6 + 0.4 * ev.vel) * highNoteGain(freq, 0.8);
     const carrier = ctx.createOscillator();
     const modulator = ctx.createOscillator();
     const depth = ctx.createGain();

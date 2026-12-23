@@ -1,6 +1,6 @@
 import { clamp } from '../math';
 import { effectiveProbability, type TrackParams } from '../mod/params';
-import type { Rng } from '../random';
+import { hashInts, type Rng } from '../random';
 import { evaluateCondition, isConditional } from './conditions';
 import type { Retrig, TrackSpec, Trig } from './types';
 
@@ -20,6 +20,11 @@ export interface RunnerContext {
   fill: boolean;
   /** Latest conditional result of the track above. */
   nei: boolean;
+  /**
+   * Seeds the probability rolls by the place in the phrase instead of by a
+   * running stream: a line thinned out keeps the same notes each time round.
+   */
+  steady?: number;
 }
 
 /** Most the `micro` param can move a whole track off the grid, in steps. */
@@ -33,6 +38,8 @@ const MICRO_PARAM_RANGE = 0.25;
 export class TrackRunner {
   /** Track steps played since the last reset. */
   private count = 0;
+  /** Track step its pattern was last lined up on. */
+  private origin = 0;
   /** Completed loops since the last reset. */
   loop = 0;
   /** Result of the latest conditional trig (read by `pre` here and `nei` below). */
@@ -45,8 +52,20 @@ export class TrackRunner {
     private readonly rng: Rng,
   ) {}
 
+  /** Starts the pattern from its first step on the next step played, as a master length does. */
+  realign(): void {
+    if (this.count === this.origin) return;
+    this.loop++;
+    this.origin = this.count;
+  }
+
+  private get length(): number {
+    return Math.max(1, Math.min(this.spec.trigs.length, this.spec.length));
+  }
+
   reset(): void {
     this.count = 0;
+    this.origin = 0;
     this.loop = 0;
     this.lastCond = false;
     this.position = -1;
@@ -59,13 +78,14 @@ export class TrackRunner {
   step(g: number, params: Readonly<TrackParams>, ctx: RunnerContext): FiredTrig[] {
     const { spec } = this;
     const scale = spec.scale > 0 ? spec.scale : 1;
-    const length = Math.max(1, Math.min(spec.trigs.length, spec.length));
+    const { length } = this;
     const end = Math.ceil((g + 1) * scale - 1e-9);
     const out: FiredTrig[] = [];
     while (this.count < end) {
       const k = this.count++;
-      const index = k % length;
-      if (k > 0 && index === 0) this.loop++;
+      const at = k - this.origin;
+      const index = at % length;
+      if (at > 0 && index === 0) this.loop++;
       this.position = index;
       const trig = spec.trigs[index];
       if (!trig) continue;
@@ -76,7 +96,8 @@ export class TrackRunner {
         nei: ctx.nei,
       });
       // Always draw, so one trig's outcome never shifts the random stream of the next.
-      const roll = this.rng.next();
+      const drawn = this.rng.next();
+      const roll = ctx.steady === undefined ? drawn : hashInts(ctx.steady, at) / 2 ** 32;
       const extraRoll = this.rng.next();
       const prob = effectiveProbability(trig.prob, params.prob);
       const played = condOk && roll < prob;

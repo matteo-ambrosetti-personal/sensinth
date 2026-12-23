@@ -35,6 +35,8 @@ export interface HarmonyGenes {
   chordRateBars: number;
   /** Multiplier on the chance of moving to each scale degree's chord. */
   progressionBias: number[];
+  /** The chords going round, as scale degrees, once the engine has written them. */
+  progression?: number[];
 }
 
 /**
@@ -180,6 +182,7 @@ export function cloneGenome(g: Genome): Genome {
       modes: [...g.harmony.modes],
       forms: [...g.harmony.forms],
       progressionBias: [...g.harmony.progressionBias],
+      ...(g.harmony.progression ? { progression: [...g.harmony.progression] } : {}),
     },
     fxTriggers: g.fxTriggers.map((t) => ({ ...t })),
     ownership: Object.fromEntries(Object.entries(g.ownership).map(([k, v]) => [k, [...v]])),
