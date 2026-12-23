@@ -19,7 +19,19 @@ export function levelGain(v: number): number {
 
 export function resonanceQ(v: number): number {
   const r = clamp(v);
-  return 0.5 + r * r * 10;
+  return 0.5 + r * r * 5;
+}
+
+/** Frequency from which notes get softer and rounder as they rise (C5). */
+const HIGH_NOTE_HZ = 523.25;
+
+/**
+ * How much of its level (or, with a higher `amount`, its overtones) a note
+ * keeps as it rises above C5: it halves every 1/`amount` octaves. High notes
+ * pierce, and on an acoustic instrument they are the ones that die soonest.
+ */
+export function highNoteGain(freq: number, amount: number): number {
+  return freq <= HIGH_NOTE_HZ ? 1 : Math.pow(HIGH_NOTE_HZ / freq, amount);
 }
 
 /** Pan −1..1, kept off the extreme edges. */

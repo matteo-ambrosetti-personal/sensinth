@@ -30,8 +30,10 @@ export interface HarmonyContext {
 
 /** Widest arpeggio window, in semitones. */
 const ARP_SPAN = 14;
+/** Tunes stay below this (C6) where their range allows: above it they whistle and tire the ear. */
+const MELODY_TOP = 84;
 /** Melodic leaps wider than this switch octave. */
-const MAX_LEAP = 9;
+const MAX_LEAP = 7;
 
 /**
  * Turns trig notes into MIDI notes for one track. Pitches are chosen from the
@@ -61,7 +63,11 @@ export class Realizer {
     register: number,
     len: number,
   ): number[] {
-    const [lo, hi] = spec.range;
+    const lo = spec.range[0];
+    const melodic = spec.role === 'lead' || spec.role === 'arp';
+    const hi = melodic
+      ? Math.min(spec.range[1], Math.max(MELODY_TOP, lo + ARP_SPAN))
+      : spec.range[1];
     const n = note ?? { tone: 0, chord: true, oct: 0 };
     switch (spec.role) {
       case 'drum':
@@ -70,7 +76,7 @@ export class Realizer {
       case 'bass':
         return [this.bass(n, h, lo, hi, register)];
       case 'lead':
-        return [this.lead(spec, n, h, lo, hi, register, len >= 4)];
+        return [this.lead(spec, n, h, lo, hi, register, len)];
       case 'arp':
         return [this.arp(n, h, lo, hi, register)];
       case 'chords':
@@ -79,6 +85,11 @@ export class Realizer {
       case 'drone':
         return this.drone(spec, h, lo, hi);
     }
+  }
+
+  /** A new phrase: the next note does not have to follow the last one. */
+  breathe(): void {
+    this.lastMidi = undefined;
   }
 
   /** True when a held drone no longer matches the key, so it must restart. */
@@ -115,7 +126,7 @@ export class Realizer {
     lo: number,
     hi: number,
     register: number,
-    long: boolean,
+    len: number,
   ): number {
     const { scale, chord } = h;
     const loDeg = scale.degreeOf(lo) + 3;
@@ -124,7 +135,9 @@ export class Realizer {
     let degree = anchor + Math.round(n.tone) + 7 * n.oct;
     if (spec.pentatonic) degree = snapToDegrees(degree, pentatonicDegrees(scale.mode));
     let midi = foldIntoRange(scale.degreeToMidi(degree), lo, hi);
-    const strong = n.chord || long || h.stepInBar % 4 === 0;
+    // A held note a semitone over a chord tone rubs against the chord: it goes to a chord tone too.
+    const rubs = len >= 2 && chordPitchClasses(scale, chord).includes(mod(midi - 1, 12));
+    const strong = n.chord || len >= 4 || h.stepInBar % 4 === 0 || rubs;
     if (strong) {
       midi = nearestChordTone(scale, chord, midi, lo, hi, n.tone % 2 === 0 ? 'down' : 'up');
     }

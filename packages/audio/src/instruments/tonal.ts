@@ -7,7 +7,7 @@ import {
   type TrackParams,
 } from '@sensinth/core';
 import { applyEnvelope } from '../envelope';
-import { octaves, shapeEnvelope } from '../params';
+import { highNoteGain, octaves, shapeEnvelope } from '../params';
 import type { WaveTable } from '../waves';
 import type { Instrument } from './types';
 import { addVibrato, connectDetune, VoiceLimiter } from './voice';
@@ -47,7 +47,10 @@ export class TonalInstrument implements Instrument {
     const vca = ctx.createGain();
     vca.gain.value = 0;
     vca.connect(this.output);
-    const end = applyEnvelope(vca.gain, time, gate, shapeEnvelope(patch.env, params), ev.vel);
+    const freq = midiToFreq(ev.midi);
+    // Pulse and saw waves are all overtones: their high notes step back further.
+    const level = ev.vel * highNoteGain(freq, patch.type === 'osc' ? 0.4 : 0.6);
+    const end = applyEnvelope(vca.gain, time, gate, shapeEnvelope(patch.env, params), level);
 
     // Per-note filter with an envelope; accents open it further.
     let input: AudioNode = vca;
@@ -71,7 +74,6 @@ export class TonalInstrument implements Instrument {
 
     const detune = patch.type === 'osc' ? (patch.detune ?? 0) * (0.25 + 1.5 * params.timbre) : 0;
     const spread = detune > 0 ? [-detune / 2, detune / 2] : [0];
-    const freq = midiToFreq(ev.midi);
     const from =
       patch.glide && ev.slide && this.lastFreq !== undefined && time <= this.lastEnd + 0.05
         ? this.lastFreq

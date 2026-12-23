@@ -146,7 +146,7 @@ camera colour and brightness, place) moves more than 0.35 from where it was at t
 for a beat, or a channel appears or vanishes. It is set for the next bar line with room to rise
 into it (`sceneAt`), no sooner than 8 bars after the last rebuild; the riser plays in the bar
 before, and a section boundary with a scene due counts as the scene. A scene change also picks a
-new key: next to the place's key when location is on, otherwise one the sensors choose.
+new key: a fifth away inside a piece or when location is on, otherwise one the sensors choose.
 
 **Drift** (`genome/distance.ts`): `genomeDistance(a, b, keys)` compares two genomes track by track
 (matched by slot; a slot holding another kind of track, or a track only one has, counts as 1):
@@ -212,6 +212,26 @@ The two chaos sources are logistic maps, `x ← r·x·(1−x)`, with `r` between
 map is chaotic. Sensors set `r` through routes and the fine fingerprint seeds `x`; map B's rate
 follows map A. Two starting points that differ in the tenth decimal are unrelated after a few
 dozen steps: the smallest difference in a reading ends up audible.
+
+## What keeps it easy on the ear
+
+These rules hold in the sensor-driven mode; `test/comfort.test.ts` measures some of them on whole
+pieces.
+
+- **Progressions** (`Harmony.startProgression`): styles without forms write four chords at a
+  section start (the best of a few takes: varied, leading back to the first) that go round until
+  the next. They live in `HarmonyGenes.progression`; in a piece `FormState.chords` keeps the
+  band's and the voice's. At a phrase start, tension that moved more than 0.3 rewrites the second
+  half, once a section. The mode only changes between sections.
+- **Phrases**: `TrackRunner.realign` starts every pattern again with the phrase (long ones every
+  other phrase; drones and styles with `drift.phase` of 2 or more are left alone). Probability
+  rolls of tonal tracks come from the place in the phrase (`steady`), so a thinned line keeps the
+  same notes. `holdRegister` moves a tune's register at phrase starts, or at a bar line for a big
+  move. `breathes` rests leads and arps by an 8-bar mask.
+- **Effects**: sensors' effects keep 8 s apart, the FX lane waits 24 s after any effect, and an
+  effect that keeps firing rests 5, 10, 20, then 40 s (`wearOut`).
+- **Locks** play part of their distance from the track's value (`LOCK_DEPTH`) and never move a
+  tune's register; this and the softer sound also apply in deterministic mode.
 
 ## A piece has a form (`core/src/form`)
 

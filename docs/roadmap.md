@@ -201,6 +201,22 @@ Made to be left on while working.
 **Not done:** the Android app cannot save a file from the page (the recording plays inside the
 app; _Record sensors_ has the same limit). The Mac app saves to Downloads.
 
+## Phase 3.14: easier to listen to for hours (done)
+
+Whole pieces, measured in every style, showed why the music tired the ear: chords were picked one
+at a time and almost never came back, tunes slid about with the sensors, an effect hit the whole
+mix every four seconds or so, and the top was hard.
+
+- **Chords go round.** A piece has a four-chord progression that the riff, the solos, the break
+  and the outro share, and the voice has its own. Tension can bend its second half once a section.
+  A new scene in a piece moves the key by a fifth, not anywhere.
+- **Tunes keep their shape.** Patterns line up again at every phrase (Minimal still drifts), a
+  tune holds its register through a phrase, and it takes breaths.
+- **Effects are rare.** The first shake or clap is answered at once; repeated ones less and less,
+  until it has been quiet for a while. Rolls close phrases instead of running through them.
+- **A softer top.** High notes are quieter and rounder, tunes stay below C6 where they can,
+  resonance is halved, and the mix dips a little around 3 kHz.
+
 ## Phase 4: Pico sensor node
 
 The SensorLink protocol (`docs/sensorlink-protocol.md`) and MicroPython firmware for the Pico W /

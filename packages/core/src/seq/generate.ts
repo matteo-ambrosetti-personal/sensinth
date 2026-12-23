@@ -274,8 +274,9 @@ export function randomLocks(rng: Rng): Partial<Record<TrackParam, number>> {
 
 export function randomRetrig(rng: Rng): Retrig {
   return {
-    count: rng.int(2, 4),
-    rate: rng.pick([0.5, 1 / 3, 0.25]),
+    // Thirty-seconds and triplets: faster than that is a buzz.
+    count: rng.int(2, 3),
+    rate: rng.pick([0.5, 0.5, 1 / 3]),
     curve: rng.range(-0.6, 0.6),
   };
 }

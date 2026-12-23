@@ -23,13 +23,13 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   [
     0,
     "t4",
-    77,
+    74,
     0.91,
   ],
   [
     0,
     "t5",
-    81,
+    77,
     0.794,
   ],
   [
@@ -93,6 +93,12 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
     0.727,
   ],
   [
+    12,
+    "t3",
+    38,
+    0.697,
+  ],
+  [
     13,
     "t1",
     "kick",
@@ -129,6 +135,12 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
     0.758,
   ],
   [
+    20,
+    "t3",
+    35,
+    0.686,
+  ],
+  [
     21,
     "fx",
     "sweep",
@@ -159,12 +171,6 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
     0.645,
   ],
   [
-    24,
-    "fx",
-    "stutter",
-    0.483,
-  ],
-  [
     26,
     "t3",
     35,
@@ -190,9 +196,15 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   ],
   [
     32,
-    "t4",
-    71,
-    0.724,
+    "t3",
+    43,
+    0.661,
+  ],
+  [
+    34,
+    "t3",
+    43,
+    0.684,
   ],
   [
     35,
@@ -205,6 +217,12 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
     "t2",
     "noise",
     0.663,
+  ],
+  [
+    36,
+    "t3",
+    43,
+    0.635,
   ],
   [
     38,
@@ -231,16 +249,16 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
     0.631,
   ],
   [
+    44,
+    "t3",
+    43,
+    0.651,
+  ],
+  [
     46,
     "t3",
     43,
     0.675,
-  ],
-  [
-    47,
-    "t4",
-    69,
-    0.461,
   ],
   [
     48,
@@ -257,19 +275,19 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   [
     48,
     "t3",
-    38,
+    45,
     0.627,
   ],
   [
     48,
     "t5",
-    77,
+    76,
     0.619,
   ],
   [
     50,
     "t3",
-    38,
+    45,
     0.648,
   ],
   [
@@ -281,32 +299,20 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   [
     54,
     "t3",
-    38,
+    45,
     0.626,
   ],
   [
     56,
     "t3",
-    38,
+    45,
     0.646,
-  ],
-  [
-    56,
-    "fx",
-    "sweep",
-    0.52,
   ],
   [
     58,
     "t3",
-    38,
+    45,
     0.671,
-  ],
-  [
-    58,
-    "t4",
-    74,
-    0.532,
   ],
   [
     59,
@@ -323,7 +329,7 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   [
     60,
     "t3",
-    38,
+    45,
     0.624,
   ],
   [
@@ -335,7 +341,7 @@ exports[`Engine > matches the recorded output for fixed sensors 1`] = `
   [
     62,
     "t3",
-    38,
+    45,
     0.645,
   ],
 ]

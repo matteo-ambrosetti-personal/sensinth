@@ -310,6 +310,38 @@ const DRIFT_HISTORY = 512;
 const EVOLVE_SECTION = 0.2;
 const EVOLVE_SCENE = 0.65;
 const EVOLVE_RESUME = 0.5;
+/**
+ * Triggered effects answer the first event at once and then get used to it:
+ * after each one the mix rests, and an effect that keeps firing waits twice
+ * as long every time, up to 40 s, until it has been quiet for a while. All in
+ * seconds: an ear does not tire faster at a faster tempo.
+ */
+const FX_GAP = 8;
+/** The effects lane, which nobody asked for, waits longer after any effect. */
+const FX_LANE_GAP = 24;
+const FX_WEAR_REST = 5;
+const FX_WEAR_MAX = 3;
+/** Quiet seconds that take one level of wear off an effect. */
+const FX_WEAR_FADE = 40;
+/** Bars after which a track's breathing pattern comes round. */
+const BREATH_BARS = 8;
+/** Bars (1 = plays) for a melodic track in front, and for one behind. */
+const BREATHS_FRONT = ['11111110', '11101110', '11111100'];
+const BREATHS_BACK = ['11110000', '00001111', '11001100', '11101100'];
+/** How far a register dial must move to shift a tune at the next phrase, and before it. */
+const REGISTER_MOVE = 0.1;
+const REGISTER_JUMP = 0.25;
+/** Styles whose tracks drift in phase on purpose (Minimal) are not lined up at phrases. */
+const PHASE_DRIFT = 2;
+/** Lowest trig probability param of a tune: 0.5 plays every note written as sure. */
+const TUNE_PROB_FLOOR = 0.5;
+/** How much of a parameter lock's distance from the track's own value is played. */
+const LOCK_DEPTH: Partial<Record<keyof TrackParams, number>> = {
+  tune: 0.35,
+  cutoff: 0.5,
+  reso: 0.4,
+  decay: 0.6,
+};
 /** Steps an effect may wait for its turn before it is dropped. */
 const FX_WAIT = 4;
 
@@ -318,6 +350,8 @@ const CHORUS_BARS = 12;
 /** Evolution rates of a piece's sections: a theme coming back, a new voice, a solo over the riff. */
 const FORM_RETURN = 0.1;
 const FORM_NEW_VOICE = 0.45;
+/** A new scene inside a piece: a clear turn, with the theme still in it. */
+const FORM_SCENE = 0.4;
 const FORM_BACKING = 0.05;
 /** What a fired effect, an accent and a fill are worth in a sensor's record. */
 const CREDIT_FX_STEP = 0.5;
@@ -348,6 +382,8 @@ interface FormState {
   arrangement: Arrangement | undefined;
   /** The genomes the riff and the voice come back to. */
   themes: { riff?: Genome; voice?: Genome };
+  /** The chords of the piece: the band's, and the voice's own. They outlast a new scene. */
+  chords: { band?: readonly number[]; voice?: readonly number[] };
   /** Slots that have taken a solo. */
   soloists: string[];
   /** Slots whose melody a section wrote: phrase mutations leave them alone. */
@@ -467,6 +503,14 @@ export class Engine {
   /** The step effects are queued at: the absolute step, or the loop position in deterministic mode. */
   private fxNow = 0;
   private readonly fxCooldown = new Map<FxId, number>();
+  /** How often each effect fired lately, and when last (sensor-driven mode). */
+  private readonly fxWear = new Map<FxId, { level: number; at: number }>();
+  /** Step the latest effect ended on. */
+  private fxEndedAt = -Infinity;
+  /** Step the latest effect a sensor fired ended on. */
+  private sensorFxEndedAt = -Infinity;
+  /** The register each tune holds until its phrase ends. */
+  private heldRegister = new Map<string, number>();
   /** The lid closing fires a tape stop once until it settles again. */
   private lidLatch = false;
   private globals: GlobalParams = { tension: 0.5, brightness: 0.5, swing: 0, space: 0.5, fx: 0.5 };
@@ -555,6 +599,7 @@ export class Engine {
         kinds: [],
         arrangement: undefined,
         themes: {},
+        chords: {},
         soloists: [],
         keep: new Set(),
         resting: new Set(),
@@ -1282,7 +1327,7 @@ export class Engine {
     macros: Readonly<Macros>,
     reason: RebuildReason,
     /** A piece's section: the theme it goes back to, and how far it moves from it. */
-    from?: { base: Genome; rate: number },
+    from?: { base: Genome; rate: number; chords?: readonly number[] },
   ): void {
     const prev = this.genome;
     this.chain = prev ? nextChain(this.chain, fp, this.section) : firstChain(this.seed0, fp);
@@ -1295,6 +1340,8 @@ export class Engine {
         palette: this.style.palette,
       });
       genome = evolved.genome;
+      delete genome.harmony.progression;
+      if (from.chords) genome.harmony.progression = [...from.chords];
       this.mutations = evolved.changes;
     } else if (prev && (reason === 'section' || reason === 'scene' || reason === 'resume')) {
       const rate =
@@ -1356,8 +1403,9 @@ export class Engine {
       harmony.setGenes(this.style.palette, genome.harmony, inputs);
       if (reason === 'scene' || reason === 'resume') {
         // A new scene starts in a new key: next to the place's key, or one the sensors pick.
+        // Inside a piece it stays a fifth away, so the theme comes back as itself.
         const root =
-          this.keyRoot !== undefined
+          this.keyRoot !== undefined || from
             ? mod(harmony.root + (hashInts(this.chain) % 2 === 0 ? 7 : 5), 12)
             : hashInts(fp.coarseHash, this.chain) % 12;
         harmony.setRoot(root, inputs);
@@ -1370,6 +1418,12 @@ export class Engine {
         harmony.advance(inputs, this.chordStartsPhrase(0, chordSteps));
       }
     }
+    // The theme's own chords, or new ones, going round for the whole section.
+    this.harmony.startProgression(genome.harmony.progression, inputs, !prev);
+    if (this.harmony.progression.length > 0) {
+      genome.harmony.progression = [...this.harmony.progression];
+    }
+    this.heldRegister.clear();
     if (!prev || reason === 'start' || reason === 'style') {
       const h = this.harmony as Harmony;
       this.origin = {
@@ -1424,6 +1478,8 @@ export class Engine {
     form.kinds = [];
     form.soloists = [];
     form.themes = { riff: cloneGenome(genome) };
+    form.chords = {};
+    if (genome.harmony.progression) form.chords.band = [...genome.harmony.progression];
     // The fine detail of the readings picks the length inside the range.
     const pick = hashInts(this.chain, fp.fineHash, 0x1e9) / 2 ** 32;
     form.totalBars = planBars(form.barSeconds, pick, form.minSeconds, form.maxSeconds);
@@ -1584,12 +1640,14 @@ export class Engine {
           ? (this.genome ?? riff)
           : riff;
     const rate = scene
-      ? EVOLVE_SCENE
+      ? FORM_SCENE
       : kind === 'voice' && !form.themes.voice
         ? FORM_NEW_VOICE
         : kind === 'riff' || kind === 'voice'
           ? FORM_RETURN * (0.5 + macros.variation)
           : FORM_BACKING;
+    // The band keeps its chords for the whole piece, and the voice has its own.
+    const chords = kind === 'voice' ? form.chords.voice : form.chords.band;
     // A new scene moves the piece on: the voice it comes back to will be a new one.
     if (scene) form.themes = { riff };
     let chosenBy: ChosenBy | undefined;
@@ -1599,7 +1657,12 @@ export class Engine {
       const dial = SECTION_DIAL[kind];
       chosenBy = this.dialOwner(dial.macro, dial.why);
     }
-    this.rebuild(step, fp, live, macros, scene ? 'scene' : 'section', { base, rate });
+    this.rebuild(step, fp, live, macros, scene ? 'scene' : 'section', {
+      base,
+      rate,
+      ...(chords ? { chords } : {}),
+    });
+    if (kind === 'voice') form.chords.voice ??= this.harmony?.progression;
     this.openSection(form, kind, fp, macros, chosenBy, kind === 'outro' ? Infinity : left);
   }
 
@@ -1919,6 +1982,11 @@ export class Engine {
       this.creditTrigger('accent', stepInBar);
     }
 
+    const phraseSteps = Math.max(1, palette.phraseBars) * STEPS_PER_BAR;
+    const inPhrase = rel % phraseSteps;
+    const lineUp = driftOf(this.style).phase < PHASE_DRIFT;
+    // Rolls close a phrase; all through it they only chatter.
+    const rolls = fill || inPhrase % (2 * STEPS_PER_BAR) >= 2 * STEPS_PER_BAR - STEPS_PER_BEAT;
     const events: NoteEvent[] = [];
     const fired = new Map<string, number>();
     const sectionLeft = Math.max(1, this.sectionEnd(step) - step);
@@ -1939,7 +2007,7 @@ export class Engine {
       const rng = new Rng(hashInts(this.chain, 0x57a7));
       const allowed = palette.effects ?? FX_IDS;
       const endings = SECTION_ENDINGS.filter(([fx]) => allowed.includes(fx));
-      if (endings.length > 0 && rng.chance(0.3 + 0.5 * macros.variation)) {
+      if (endings.length > 0 && rng.chance(0.1 + 0.2 * macros.variation)) {
         const [ending] = endings[rng.weightedIndex(endings.map(([, w]) => w))] as [FxId, number];
         this.queueFx(ending, 0.8, Math.min(4, FX_INFO[ending].steps));
       }
@@ -1948,17 +2016,38 @@ export class Engine {
       const spec = runner.spec;
       const params = {} as TrackParams;
       for (const p of TRACK_PARAMS) params[p] = clamp(spec.base[p] + off(trackDest(spec.slot, p)));
-      let trigs = runner.step(rel, params, { fill, nei });
+      const melodic = spec.role === 'lead' || spec.role === 'arp';
+      const tonal = melodic || spec.role === 'bass' || spec.role === 'chords';
+      // Sensors may fill a tune in or thin its uncertain notes, never pull its sure ones out.
+      if (tonal && spec.role !== 'bass') params.prob = Math.max(params.prob, TUNE_PROB_FLOOR);
+      if (tonal) params.tune = this.holdRegister(spec.slot, params.tune, inPhrase, stepInBar);
+      // Whatever its length, a pattern starts again with the phrase (a long one every other phrase).
+      const cycle = Math.ceil(spec.length / (spec.scale || 1) / phraseSteps - 1e-9) * phraseSteps;
+      if (lineUp && spec.role !== 'drone' && rel > 0 && rel % cycle === 0) runner.realign();
+      let trigs = runner.step(rel, params, {
+        fill,
+        nei,
+        ...(tonal ? { steady: hashInts(this.seed0, slotSeed(spec.slot), 0x57ea) } : {}),
+      });
       if (spec.role === 'fx') {
         // The effects lane waits while the band comes in and while it leaves.
         if (kind !== 'intro' && kind !== 'outro') {
-          for (const f of trigs) if (f.trig.fx) this.queueFx(f.trig.fx, f.trig.vel, f.len);
+          const rested = (step - this.fxEndedAt) * this.stepSeconds >= FX_LANE_GAP;
+          for (const f of trigs) {
+            if (f.trig.fx && rested) this.queueFx(f.trig.fx, 0.8 * f.trig.vel, f.len);
+          }
         }
         this.trackState.set(spec.slot, { params, fired: 0 });
         continue;
       }
       nei = runner.lastCond;
       const realizer = this.realizers.get(spec.slot) as Realizer;
+      if (inPhrase === 0) realizer.breathe();
+      if (melodic && !this.breathes(spec, barsInSection, kind)) {
+        this.trackState.set(spec.slot, { params, fired: 0 });
+        continue;
+      }
+      if (!rolls && !form?.keep.has(spec.slot)) for (const f of trigs) delete f.retrig;
       // The arrangement rests this track: it keeps counting, and plays nothing.
       if (form?.resting.has(spec.slot)) {
         this.trackState.set(spec.slot, { params, fired: 0 });
@@ -2017,6 +2106,39 @@ export class Engine {
     const out = capEvents(events, palette.maxEventsPerStep);
     if (fx) out.push(fx);
     return out;
+  }
+
+  /**
+   * The register a tune plays in: it follows the sensors from one phrase to
+   * the next, or at a bar line when they move far, so a phrase keeps its
+   * shape instead of sliding about under it.
+   */
+  private holdRegister(slot: string, now: number, inPhrase: number, stepInBar: number): number {
+    const held = this.heldRegister.get(slot);
+    if (held !== undefined) {
+      const far = Math.abs(now - held);
+      const move = inPhrase === 0 ? far > REGISTER_MOVE : stepInBar === 0 && far > REGISTER_JUMP;
+      if (!move) return held;
+    }
+    this.heldRegister.set(slot, now);
+    return now;
+  }
+
+  /**
+   * True when a melodic track plays in this bar of its section. Tunes take a
+   * breath: the one in front a bar in every eight or four, the ones behind
+   * about half the time. A sung line or a solo has rests of its own, and an
+   * intro or an outro its own entries.
+   */
+  private breathes(spec: TrackSpec, bar: number, kind: SectionKind | undefined): boolean {
+    const form = this.form;
+    if (kind === 'intro' || kind === 'outro' || form?.keep.has(spec.slot)) return true;
+    const front =
+      form?.arrangement?.featured === spec.slot ||
+      this.runners.filter((r) => r.spec.role === 'lead' || r.spec.role === 'arp').length < 2;
+    const masks = front ? BREATHS_FRONT : BREATHS_BACK;
+    const mask = masks[hashInts(this.seed0, slotSeed(spec.slot), this.section) % masks.length];
+    return mask?.[bar % BREATH_BARS] !== '0';
   }
 
   private queueFx(fx: FxId, depth: number, steps: number, by?: string): void {
@@ -2079,6 +2201,8 @@ export class Engine {
     this.fxQueue = this.fxQueue.filter((c) => c.until >= step);
     const i = this.fxQueue.findIndex((c) => {
       const info = FX_INFO[c.fx];
+      // The mix rests between the effects that sensors fire.
+      if (c.by && (step - this.sensorFxEndedAt) * this.stepSeconds < FX_GAP) return false;
       if ((this.fxCooldown.get(c.fx) ?? -1) > step) return false;
       return !(info.exclusive && step < this.fxBusyUntil);
     });
@@ -2087,7 +2211,9 @@ export class Engine {
       const info = FX_INFO[c.fx];
       // The same effect queued twice fires once.
       this.fxQueue = this.fxQueue.filter((q) => q.fx !== c.fx);
-      this.fxCooldown.set(c.fx, step + c.steps + info.rest);
+      this.fxCooldown.set(c.fx, step + c.steps + Math.max(info.rest, this.wearOut(c.fx, step)));
+      this.fxEndedAt = step + c.steps;
+      if (c.by) this.sensorFxEndedAt = this.fxEndedAt;
       if (info.exclusive) this.fxBusyUntil = step + c.steps;
       if (c.by) {
         this.tell(c.by, 'fx', info.label, (step % STEPS_PER_BAR) / 4);
@@ -2105,6 +2231,16 @@ export class Engine {
     return undefined;
   }
 
+  /** Notes that an effect fired and returns how long it now rests, in steps. */
+  private wearOut(fx: FxId, step: number): number {
+    if (this.det) return 0;
+    const was = this.fxWear.get(fx);
+    const faded = was ? Math.floor(((step - was.at) * this.stepSeconds) / FX_WEAR_FADE) : 0;
+    const level = was ? Math.min(FX_WEAR_MAX, Math.max(0, was.level + 1 - faded)) : 0;
+    this.fxWear.set(fx, { level, at: step });
+    return Math.ceil((FX_WEAR_REST * 2 ** level) / this.stepSeconds);
+  }
+
   private realize(
     spec: TrackSpec,
     f: FiredTrig,
@@ -2119,7 +2255,9 @@ export class Engine {
     const locked = { ...params };
     if (trig.locks) {
       for (const [p, v] of Object.entries(trig.locks) as [keyof TrackParams, number][]) {
-        locked[p] = clamp(v + (params[p] - spec.base[p]));
+        // A lock colours its step; it never throws a tune into another register.
+        const depth = p === 'tune' && spec.role !== 'drum' ? 0 : (LOCK_DEPTH[p] ?? 1);
+        locked[p] = clamp(params[p] + depth * (v - spec.base[p]));
       }
     }
     const vel = clamp(trig.vel * (0.75 + 0.5 * macros.energy), 0.05, 1);

@@ -193,7 +193,7 @@ export class Renderer {
     rumble2.type = 'highpass';
     rumble2.frequency.value = RUMBLE_HZ;
     rumble2.Q.value = 1.31;
-    // The low end a little leaner, the top a little more open: easier to listen to for long.
+    // The low end a little leaner, and a dip where the ear is most sensitive and tires first.
     const low = ctx.createBiquadFilter();
     low.type = 'lowshelf';
     low.frequency.value = 110;
@@ -201,7 +201,12 @@ export class Renderer {
     const air = ctx.createBiquadFilter();
     air.type = 'highshelf';
     air.frequency.value = 5000;
-    air.gain.value = 2.5;
+    air.gain.value = 0.5;
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3200;
+    presence.Q.value = 0.8;
+    presence.gain.value = -2.5;
     this.trim = ctx.createGain();
     const clip = ctx.createWaveShaper();
     clip.curve = createSoftClipCurve();
@@ -281,6 +286,7 @@ export class Renderer {
       .connect(rumble)
       .connect(rumble2)
       .connect(low)
+      .connect(presence)
       .connect(air)
       .connect(this.trim)
       .connect(comp)

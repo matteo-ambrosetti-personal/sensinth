@@ -265,7 +265,9 @@ Details: [docs/architecture.md](docs/architecture.md).
   change in the surroundings (the light, the place, a sensor switched on) cuts to a new section
   at the end of the phrase, in a new key. The same sensor recording plays the same piece.
 - **Themes come back.** The riff and the voice return to what they played before, moved on a
-  little; a new scene gives the piece a new voice.
+  little, each on its own four chords; a new scene gives the piece a new voice.
+- **Effects do not wear you out.** The first shake or clap is answered at once, repeated ones less
+  and less, until it has been quiet for a while.
 - **Next piece** (under the screen) ends the piece at the next bar. Picking another style does
   the same: a style belongs to a whole piece.
 - **Last pieces** keeps the latest three with their recordings (WebM/Opus in Chrome and the
